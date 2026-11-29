@@ -24,6 +24,9 @@
 2. Shift 触发的图形 Chip 版属于本体，本模组不监听 Shift、不渲染图标、不改 Chip。
 3. 服务端不注册任何内容。注入只发生在客户端 tooltip 事件。
 
+可见性另有一条边界：本模组追加的行由自己的键位开关控制，默认显示；关闭时只停本模组这一路，
+本体原生的文本要素行与 Chip 照旧。详见下文「快捷键与可见性」。
+
 本体目前的文本覆盖只有两类物品：实现 `IItemEssentia` 的源质容器（魔力安瓿等）与实现
 `ILabel` 的物品（魔力水晶碎片、魔豆等）。其余物品只有 Shift 图形 Chip，正是本模组要补的范围。
 
@@ -74,9 +77,43 @@
 - 缩进照抄本体：要素行以两个半角空格起头（`Component.literal("  ")`），表头不缩进。
   少了这两个空格，本模组的行会顶到表头左边，和本体那几类物品并排看就不齐。
 - 文案直接复用本体键 `tooltip.thaumaturge.aspects.header`（「要素：」/「Aspects:」）与
-  `tooltip.thaumaturge.amount`（`%s x%s`）。本体已带 zh_cn / en_us 译文，本模组不再自带语言文件，
-  措辞与本体永远一致。
+  `tooltip.thaumaturge.amount`（`%s x%s`）。本体已带 zh_cn / en_us 译文，措辞与本体永远一致，
+  tooltip 文案本模组不自带语言文件；`assets/thaumaturge_aspect_tooltip/lang/` 里的那份只放键位相关键。
 - 本体 `shouldShow()` 要求 `Minecraft.getInstance().screen != null`，本模组同样加这道判断。
+
+## 快捷键与可见性
+
+| 类 | 总线 | 职责 |
+|---|---|---|
+| `AspectTooltipKeyMappings` | MOD | 在 `RegisterKeyMappingsEvent` 注册唯一键位 |
+| `AspectTooltipVisibility` | GAME | 收输入、持有可见性状态、给 `AspectTooltipHandler` 查询 |
+
+- 键位：分类 `key.categories.thaumaturge_aspect_tooltip`、名称
+  `key.thaumaturge_aspect_tooltip.toggle_aspect_text`，默认键 `InputConstants.UNKNOWN`，
+  即**默认不绑定**，控制界面显示「未绑定」/「Not Bound」。玩家改过的绑定由 NeoForge 写进 `options.txt`。
+- `Bus.MOD` 在 NeoForge 21.1 已标 `forRemoval`，官方建议在 `@Mod` 构造器里
+  `modBus.addListener(...)`。本仓库的 `@Mod` 入口在 `src/main`，而 main 编译期看不到 client 源集，
+  引用不了客户端注册方法，所以继续用 `@EventBusSubscriber(bus = Bus.MOD)` 并抑制告警；
+  接口一旦真被删，做法是把 `@Mod` 入口整体迁到 client 源集，不是把客户端类塞进 main。
+- 默认可见（静态布尔初值 `true`）。切换**不落盘**，重进游戏回到显示——「默认显示」指的是这个口径。
+- 状态只作用于本模组追加的行，见上文功能边界的第四条。
+
+三个实现上的坑：
+
+- **不要用 `KeyMapping#consumeClick()` 轮询。** vanilla 的 `KeyboardHandler#keyPress` 只在
+  `minecraft.screen == null` 时才调用 `KeyMapping.click()`；而 tooltip 只在打开界面时才渲染，
+  也就是玩家真正要按键的那一刻（背包里悬停物品）`clickCount` 永远是 0，轮询必然失效。
+  改用 `InputEvent.Key` 与 `InputEvent.MouseButton.Pre`：两者都不看 `screen == null`。
+  触发时机不同——`InputEvent.Key` 在屏幕处理之后、界面没消费该键时才到；
+  `InputEvent.MouseButton.Pre` 在屏幕处理之前。所以把键位绑到已被界面占用的键
+  （如背包键 `E`）时，在背包内按键不生效，换其他键即可。
+- **绑到鼠标键也要能收。** 界面开着时 vanilla 同样不派发鼠标键，所以额外监听
+  `InputEvent.MouseButton.Pre`，用 `InputConstants.Type.MOUSE.getOrCreate(button)` 走同一套
+  `isActiveAndMatches` 判定，键位修饰键与冲突上下文一并生效。
+- 焦点在可输入的 `EditBox` 里时不响应（条件同 vanilla 派发键位时的检查），
+  免得在 JEI 搜索框里打字时按到绑定的字母就翻状态。
+- 焦点在可输入的 `EditBox` 里时不响应（条件同 vanilla 派发键位时的检查），
+  免得在 JEI 搜索框里打字时按到绑定的字母就翻状态。
 
 ## 依赖
 

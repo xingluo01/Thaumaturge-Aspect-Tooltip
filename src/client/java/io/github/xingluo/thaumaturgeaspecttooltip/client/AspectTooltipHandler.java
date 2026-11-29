@@ -30,11 +30,13 @@ import net.neoforged.neoforge.event.entity.player.ItemTooltipEvent;
  * 其余物品只有 Shift 图形 Chip。本类用本体同一个要素索引 {@link AspectIndexAccess} 取数据，
  * 对剩余物品补齐同样的文本，格式、颜色、知识门槛全部照抄本体，玩家看到的是一套东西。
  *
- * <p>三条边界（见 docs/ARCHITECTURE.md）：
+ * <p>四条边界（见 docs/ARCHITECTURE.md）：
  * <ol>
  *   <li>tooltip 里已有要素表头（不管谁加的）→ 整条跳过，不重复、不重排。</li>
  *   <li>不监听 Shift、不渲染图标、不碰 Chip。</li>
  *   <li>纯客户端，只在 {@link ItemTooltipEvent} 里改文本。</li>
+ *   <li>可见性由键位控制（{@link AspectTooltipVisibility}），默认显示；关闭时只是不写本文追加的行，
+ *       本体原生的文本要素行照常显示。</li>
  * </ol>
  */
 @EventBusSubscriber(modid = ThaumaturgeAspectTooltip.MOD_ID, value = Dist.CLIENT)
@@ -68,6 +70,10 @@ public final class AspectTooltipHandler {
     public static void onItemTooltip(ItemTooltipEvent event) {
         ItemStack stack = event.getItemStack();
         if (stack.isEmpty()) {
+            return;
+        }
+        // 玩家按键关掉了文本要素行：本条不写。本体原生的行与 Shift Chip 不受影响。
+        if (!AspectTooltipVisibility.isVisible()) {
             return;
         }
         // 与本体一致：没有打开的界面时 tooltip 不会真正渲染，此时不写入。
