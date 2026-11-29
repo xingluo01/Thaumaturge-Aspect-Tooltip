@@ -86,7 +86,8 @@
 | 类 | 总线 | 职责 |
 |---|---|---|
 | `AspectTooltipKeyMappings` | MOD | 在 `RegisterKeyMappingsEvent` 注册唯一键位 |
-| `AspectTooltipVisibility` | GAME | 收输入、持有可见性状态、给 `AspectTooltipHandler` 查询 |
+| `AspectTooltipVisibility` | GAME | 收输入、持有当前可见性、进/退存档时读写状态 |
+| `AspectTooltipStateStore` | 无 | 解析存档键、读写 `visibility.json` |
 
 - 键位：分类 `key.categories.thaumaturge_aspect_tooltip`、名称
   `key.thaumaturge_aspect_tooltip.toggle_aspect_text`，默认键 `InputConstants.UNKNOWN`，
@@ -95,10 +96,24 @@
   `modBus.addListener(...)`。本仓库的 `@Mod` 入口在 `src/main`，而 main 编译期看不到 client 源集，
   引用不了客户端注册方法，所以继续用 `@EventBusSubscriber(bus = Bus.MOD)` 并抑制告警；
   接口一旦真被删，做法是把 `@Mod` 入口整体迁到 client 源集，不是把客户端类塞进 main。
-- 默认可见（静态布尔初值 `true`）。切换**不落盘**，重进游戏回到显示——「默认显示」指的是这个口径。
+- 默认可见。**口径是「首次进入某个存档时显示」**：状态按存档分别记，在该存档里按过键之后，
+  重进这个存档保持上次的选择；没记录过的存档一律显示。不是每次进存档都回显示，也不是全局一个开关。
 - 状态只作用于本模组追加的行，见上文功能边界的第四条。
 
-三个实现上的坑：
+## 状态存储（按存档）
+
+- 位置：`config/thaumaturge_aspect_tooltip/visibility.json`，内容为扁平的 `{存档键: 是否显示}`。
+  不进存档目录，也不往服务端发任何东西。
+- 存档键：单机 `sp:<存档文件夹名>`（集成服务器 `LevelResource.ROOT` 的目录名）；
+  多人 `mp:<服务器地址>`（含端口，小写）。LAN 直连每次端口可能变，会当成新存档重新从显示开始——
+  刻意取舍：宁可偶尔回默认，也不要把两台服务器混成一条记录。
+- 时机：`ClientPlayerNetworkEvent.LoggingIn` 读取（无记录 → 显示），按键切换时立即写盘，
+  `LoggingOut` 清掉存档键。不在渲染路径上做文件 IO。
+- 容错：文件缺失、读坏、写失败都只记日志——读坏按「没有任何记录」处理（全部显示），
+  绝不让异常冒到 tooltip 渲染或进档流程里。
+- 副作用：改名存档会换键，回到默认显示；删掉配置文件等于全部复位。
+
+### 输入侧三个实现上的坑
 
 - **不要用 `KeyMapping#consumeClick()` 轮询。** vanilla 的 `KeyboardHandler#keyPress` 只在
   `minecraft.screen == null` 时才调用 `KeyMapping.click()`；而 tooltip 只在打开界面时才渲染，
@@ -110,8 +125,6 @@
 - **绑到鼠标键也要能收。** 界面开着时 vanilla 同样不派发鼠标键，所以额外监听
   `InputEvent.MouseButton.Pre`，用 `InputConstants.Type.MOUSE.getOrCreate(button)` 走同一套
   `isActiveAndMatches` 判定，键位修饰键与冲突上下文一并生效。
-- 焦点在可输入的 `EditBox` 里时不响应（条件同 vanilla 派发键位时的检查），
-  免得在 JEI 搜索框里打字时按到绑定的字母就翻状态。
 - 焦点在可输入的 `EditBox` 里时不响应（条件同 vanilla 派发键位时的检查），
   免得在 JEI 搜索框里打字时按到绑定的字母就翻状态。
 
